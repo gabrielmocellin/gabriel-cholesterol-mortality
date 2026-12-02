@@ -1,0 +1,481 @@
+---
+title: "Perfil Lipídico e Mortalidade em Adultos nos Estados Unidos (NHANES 1999–2018)"
+subtitle: "Análise Estatística da Curva em U, Correlações Lipídicas, Causalidade Reversa e Pesos Amostrais"
+author: "Gabriel Mocellin"
+date: "2026-12-01"
+lang: pt-BR
+bibliography: referencias.bib
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    embed-resources: true
+    fig-align: center
+    df-print: kable
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(scales)
+
+# Carregamento da base limpa e dos resultados consolidados das análises (R/06_executar_analises.R)
+dados <- readRDS("../data/processed/cholesterol_clean.rds")
+res   <- readRDS("../data/processed/resultados_analises.rds")
+
+# Funções auxiliares de formatação numérica no padrão brasileiro (vírgula decimal, ponto de milhar)
+fmt_int <- function(x) format(round(x), big.mark = ".", decimal.mark = ",", scientific = FALSE)
+fmt_num <- function(x, d = 1) format(round(x, d), big.mark = ".", decimal.mark = ",", nsmall = d)
+
+# Atalhos para textos dinâmicos inline ao longo do artigo
+g         <- res$resumo_geral
+faixa_ct  <- res$faixa_ct
+decis_ct  <- res$decis_ct
+decis_hdl <- res$decis_hdl
+lm_ct     <- res$lm_ct
+pesos_g   <- res$pesos_ct_geral
+pesos_r   <- res$pesos_ct_raca
+sens_ct   <- res$sensibilidade_ct
+cor_p     <- res$correlacao_pearson
+
+# Extração de valores-chave dinâmicos para incorporação no texto
+ct_1999 <- res$tendencia_ct |> filter(cycle == "1999-2000") |> pull(media)
+ct_2017 <- res$tendencia_ct |> filter(cycle == "2017-2018") |> pull(media)
+
+cor_ct_ldl <- cor_p |> filter(var_x == "total_chol", var_y == "ldl") |> pull(correlacao)
+cor_ldl_nh <- cor_p |> filter(var_x == "ldl", var_y == "non_hdl") |> pull(correlacao)
+cor_hdl_tg <- cor_p |> filter(var_x == "hdl", var_y == "triglycerides") |> pull(correlacao)
+cor_hdl_ldl <- cor_p |> filter(var_x == "hdl", var_y == "ldl") |> pull(correlacao)
+
+decil1_ct  <- decis_ct |> filter(quantil == 1)
+decil3_ct  <- decis_ct |> filter(quantil == 3)
+decil10_ct <- decis_ct |> filter(quantil == 10)
+
+decil1_hdl  <- decis_hdl |> filter(quantil == 1)
+decil6_hdl  <- decis_hdl |> filter(quantil == 6)
+decil10_hdl <- decis_hdl |> filter(quantil == 10)
+
+q1_0m  <- sens_ct |> filter(quantil == 1, janela_meses == 0)  |> pull(taxa_mortalidade_pct)
+q2_0m  <- sens_ct |> filter(quantil == 2, janela_meses == 0)  |> pull(taxa_mortalidade_pct)
+q1_36m <- sens_ct |> filter(quantil == 1, janela_meses == 36) |> pull(taxa_mortalidade_pct)
+q2_36m <- sens_ct |> filter(quantil == 2, janela_meses == 36) |> pull(taxa_mortalidade_pct)
+
+beta_idade  <- lm_ct$tabela_coef |> filter(term == "age") |> pull(estimate)
+beta_fem    <- lm_ct$tabela_coef |> filter(term == "sexoFeminino") |> pull(estimate)
+beta_negro  <- lm_ct$tabela_coef |> filter(term == "raca_etniaNegro não hispânico") |> pull(estimate)
+
+mort_branco_bruta <- pesos_r |> filter(estrato == "Branco não hispânico") |> pull(mortalidade_bruta_pct)
+mort_branco_pond  <- pesos_r |> filter(estrato == "Branco não hispânico") |> pull(mortalidade_pond_pct)
+
+pct_card_alto <- res$causas_ct |>
+  filter(faixa == ">= 240 (Alto)", causa_grp == "Doença cardíaca") |>
+  pull(pct_faixa)
+pct_canc_baixo <- res$causas_ct |>
+  filter(faixa == "< 200 (Desejável)", causa_grp == "Câncer") |>
+  pull(pct_faixa)
+
+# Tema gráfico padronizado para todas as figuras do artigo
+tema_artigo <- theme_minimal(base_size = 11) +
+  theme(
+    plot.title       = element_text(face = "bold", size = 12, color = "#1B365D"),
+    plot.subtitle    = element_text(size = 9.5, color = "#4A5568"),
+    plot.caption     = element_text(size = 8.5, color = "#718096", hjust = 0),
+    axis.title       = element_text(face = "bold", size = 10, color = "#2D3748"),
+    legend.position  = "bottom",
+    panel.grid.minor = element_blank()
+  )
+```
+
+## Resumo {.unnumbered}
+
+Este estudo investiga a relação entre o painel lipídico (colesterol total, HDL, LDL, triglicerídeos, não-HDL e razões clínicas) e a mortalidade por todas as causas e por causas específicas em **`r fmt_int(g$n_total)`** adultos norte-americanos avaliados em dez ciclos bienais do *National Health and Nutrition Examination Survey* (NHANES, 1999–2018), acompanhados por uma mediana de **`r fmt_num(g$followup_mediana_ano)`** anos, com registro de **`r fmt_int(g$n_obitos)`** óbitos (**`r fmt_num(g$taxa_mortalidade_pct, 2)`%**). Por meio de estatística descritiva, coeficientes de correlação de Pearson, estratificação por decis e faixas clínicas, regressão linear múltipla, análise de sensibilidade para óbitos precoces e ponderação amostral, verificou-se que a mortalidade bruta exibe um padrão em U tanto para o colesterol total quanto para o HDL. Contudo, a exclusão de participantes com acompanhamento inferior ou igual a 36 meses elimina o excesso de mortalidade no menor quintil de colesterol total (caindo de **`r fmt_num(q1_0m)`%** para **`r fmt_num(q1_36m)`%**), fornecendo evidência descritiva compatível com causalidade reversa. Além disso, a incorporação dos pesos amostrais do NHANES altera pouco a média de colesterol total (`r fmt_num(pesos_g$media_bruta)` vs. `r fmt_num(pesos_g$media_ponderada)` mg/dL), mas reduz substancialmente a taxa estimada de mortalidade (**`r fmt_num(pesos_g$mortalidade_bruta_pct)`%** bruta vs. **`r fmt_num(pesos_g$mortalidade_pond_pct)`%** ponderada).
+
+**Palavras-chave:** Colesterol; Painel Lipídico; Mortalidade; NHANES; Causalidade Reversa; Estatística Descritiva.
+
+---
+
+## Introdução {#sec-introducao}
+
+O painel lipídico constitui um dos exames laboratoriais mais utilizados na prática clínica para a avaliação do risco cardiovascular e metabólico, englobando a mensuração do colesterol total, das lipoproteínas de alta densidade (HDL, frequentemente denominadas "colesterol bom"), das lipoproteínas de baixa densidade (LDL, "colesterol ruim") e dos triglicerídeos [@johns_hopkins_lipid]. Historicamente, a elevação do colesterol total e do LDL tem sido associada ao desenvolvimento de aterosclerose e ao aumento da mortalidade por doenças cardiovasculares.
+
+Entretanto, levantamentos populacionais de grande porte têm apontado uma relação não monotônica — conhecida como **curva em U** — entre os níveis séricos de colesterol total e a mortalidade por todas as causas. Conforme destacado na documentação do conjunto de dados do *TidyTuesday* [@tidytuesday2026], estudos anteriores com colesterol total observaram que tanto indivíduos com valores muito elevados quanto aqueles com níveis muito baixos apresentavam taxas de mortalidade superiores às de faixas intermediárias, mas sem detalhamento das frações lipídicas (HDL, LDL e triglicerídeos) nem das causas específicas de óbito.
+
+Nesse contexto, o conjunto de dados *Cholesterol and Mortality in US Adults*, disponibilizado no projeto *TidyTuesday* [@tidytuesday2026] a partir da integração de dez ciclos do *National Health and Nutrition Examination Survey* (NHANES) com os registros públicos de mortalidade do *National Center for Health Statistics* (NCHS) [@cdc_nhanes], oferece uma oportunidade única para investigar esse fenômeno com o painel lipídico completo, variáveis demográficas, causas de óbito e pesos amostrais complexos.
+
+Diante do exposto, o presente trabalho tem como **objetivo geral** analisar estatisticamente o perfil lipídico e sua relação com a mortalidade em adultos nos Estados Unidos entre 1999 e 2018. Como **objetivos específicos**, busca-se:
+
+1. Caracterizar o perfil demográfico e lipídico da amostra e comparar indivíduos vivos e falecidos;
+2. Avaliar a evolução temporal dos níveis de colesterol ao longo dos dez ciclos do NHANES e a estrutura de correlação linear (Pearson) entre os indicadores lipídicos;
+3. Investigar a presença da curva em U na mortalidade por decis e nas faixas clínicas de referência, bem como explorar a associação entre variáveis demográficas e colesterol total por meio de regressão linear;
+4. Examinar a distribuição das causas de óbito por faixa lipídica, testar a hipótese de causalidade reversa pela exclusão de óbitos precoces e quantificar o impacto dos pesos amostrais do NHANES nas estimativas.
+
+---
+
+## Materiais e Métodos {#sec-metodos}
+
+### Conjunto de Dados e Pré-processamento {#sec-dados}
+
+Os dados analisados provêm de dez ciclos bienais consecutivos do NHANES (de `1999-2000` a `2017-2018`) vinculados aos registros de mortalidade do NCHS até o final de 2019 [@cdc_nhanes; @tidytuesday2026]. A base reúne **`r fmt_int(g$n_total)`** adultos elegíveis ($\ge 18$ anos) que realizaram exame sanguíneo com pelo menos um indicador lipídico válido, contendo 18 variáveis originais (identificação, ciclo, idade, sexo, raça/etnia, sete medidas lipídicas, desfecho de óbito, tempo de acompanhamento em meses, causa do óbito e colunas do desenho amostral).
+
+Uma característica estrutural relevante do NHANES é que **LDL** e **triglicerídeos** são coletados predominantemente na subamostra sorteada para exame matinal em jejum. Assim, **`r fmt_int(g$n_subamostra_jejum)`** participantes (**`r fmt_num(g$pct_subamostra_jejum)`%**) possuem ambos os registros completos, enquanto cerca de metade da amostra apresenta valores ausentes (`NA`) nessas variáveis. Optou-se por não imputar valores ausentes, utilizando todos os registros válidos disponíveis em cada análise específica.
+
+Na etapa de pré-processamento (`R/02_limpeza.R`), os rótulos categóricos foram padronizados para o português e criaram-se faixas etárias (`18-39`, `40-59`, `60-74` e `75+` anos), o tempo de acompanhamento em anos (`followup_months / 12`) e o peso amostral ajustado para o agrupamento de dez ciclos bienais (`peso_amostral_10ciclos = survey_weight / 10`), seguindo a recomendação metodológica do NHANES [@cdc_nhanes]. Adicionalmente, os indicadores lipídicos foram categorizados segundo as faixas clínicas de referência da *Johns Hopkins Medicine* [@johns_hopkins_lipid]:
+
+- **Colesterol total:** `< 200` (Desejável), `200-239` (Limítrofe elevado) e `>= 240` mg/dL (Alto);
+- **HDL:** `< 40` (Baixo), `40-59` (Aceitável) e `>= 60` mg/dL (Protetor / Desejável);
+- **LDL:** `< 100` (Ótimo), `100-129` (Quase ótimo), `130-159` (Limítrofe), `160-189` (Alto) e `>= 190` mg/dL (Muito alto);
+- **Triglicerídeos:** `< 150` (Normal), `150-199` (Limítrofe), `200-499` (Alto) e `>= 500` mg/dL (Muito alto).
+
+### Técnicas Estatísticas e Ambiente Computacional {#sec-tecnicas}
+
+A análise foi conduzida em quatro frentes metodológicas complementares, implementadas de forma modular nos scripts `R/03_analise_descritiva.R`, `R/04_analise_mortalidade_associacoes.R` e `R/05_analise_causas_sensibilidade_pesos.R`:
+
+1. **Estatística descritiva e tendências temporais:** variáveis contínuas foram resumidas por média, desvio-padrão (DP), mediana, quartis ($Q_1$ e $Q_3$) e intervalo interquartil (IQR); variáveis categóricas foram descritas por frequências absolutas e percentuais. A evolução temporal foi avaliada pelas médias e medianas em cada um dos dez ciclos.
+2. **Correlação linear de Pearson:** estimou-se a matriz de correlação de Pearson entre os sete indicadores lipídicos utilizando pares completos disponíveis (*pairwise complete observations*), evitando o descarte desnecessário de observações sem exame em jejum.
+3. **Estratificação por decis, faixas clínicas e regressão linear múltipla:** para investigar o comportamento em U, os participantes foram divididos em dez decis de mesmo tamanho (`ntile`), calculando-se a taxa bruta de mortalidade e a idade média por decil. As taxas também foram comparadas entre as faixas clínicas e estratificadas por sexo. Para quantificar a associação entre fatores demográficos e o colesterol total, ajustou-se um modelo de **regressão linear múltipla** via mínimos quadrados ordinários (`lm`):
+   $$\text{Colesterol Total}_i = \beta_0 + \beta_1 \text{Idade}_i + \beta_2 \text{Sexo}_i + \boldsymbol{\gamma}^\top \text{Raça/Etnia}_i + \varepsilon_i$$
+4. **Causas de óbito, análise de sensibilidade e pesos amostrais:** a distribuição percentual das cinco principais causas de óbito (agrupando as demais em "Demais causas") foi comparada entre as faixas clínicas. A hipótese de **causalidade reversa** foi avaliada recalculando a taxa de mortalidade por quintis após excluir participantes com tempo de acompanhamento $\le 12$, $\le 24$ e $\le 36$ meses. Por fim, compararam-se médias e taxas de mortalidade brutas (aritméticas) com estimativas ponderadas por `peso_amostral_10ciclos`.
+
+Todo o processamento, visualização e geração dinâmica deste documento foram realizados na linguagem **R** [@r_core], utilizando as bibliotecas `readr` [@pkg_readr], `dplyr` [@pkg_dplyr], `tidyr` [@pkg_tidyr], `ggplot2` [@pkg_ggplot2], `broom` [@pkg_broom] e `knitr` [@pkg_knitr], com compilação em **Quarto** [@quarto_docs].
+
+---
+
+## Resultados e Discussão {#sec-resultados}
+
+### Perfil Geral da Amostra e Painel Lipídico {#sec-perfil}
+
+A amostra final compreende **`r fmt_int(g$n_total)`** adultos com idade média de **`r fmt_num(g$idade_media)`** anos (mediana de **`r fmt_num(g$idade_mediana, 0)`** anos), acompanhados por uma mediana de **`r fmt_num(g$followup_mediana_ano)`** anos (**`r fmt_int(g$followup_mediana_mes)`** meses). Ao final do período de acompanhamento, registraram-se **`r fmt_int(g$n_obitos)`** óbitos, correspondendo a uma taxa bruta de mortalidade de **`r fmt_num(g$taxa_mortalidade_pct, 2)`%**.
+
+A @tbl-descritiva-lipidios apresenta as estatísticas descritivas dos sete indicadores lipídicos. Observa-se que o colesterol total possui média de **`r fmt_num(res$resumo_lipidios$media[1], 1)`** mg/dL (mediana de **`r fmt_num(res$resumo_lipidios$mediana[1], 1)`** mg/dL) e virtualmente nenhum dado ausente (`r fmt_num(res$resumo_lipidios$pct_na[1], 2)`%). Em contrapartida, `ldl`, `ldl_hdl_ratio` e `triglycerides` apresentam percentuais de ausência acima de 51%, refletindo a subamostra em jejum descrita na @sec-dados. Destaca-se ainda a forte assimetria à direita dos triglicerídeos, cuja média (**`r fmt_num(res$resumo_lipidios$media[4], 1)`** mg/dL) supera amplamente a mediana (**`r fmt_num(res$resumo_lipidios$mediana[4], 1)`** mg/dL).
+
+```{r}
+#| label: tbl-descritiva-lipidios
+#| tbl-cap: "Estatísticas descritivas dos sete indicadores lipídicos na amostra NHANES (1999–2018)."
+
+res$resumo_lipidios |>
+  select(indicador, n_validos, pct_na, media, dp, mediana, iqr) |>
+  kable(
+    col.names = c("Indicador Lipídico", "N válidos", "% NA", "Média", "DP", "Mediana", "IQR"),
+    digits    = 2,
+    align     = c("l", "r", "r", "r", "r", "r", "r")
+  )
+```
+
+Na comparação direta entre indivíduos vivos e falecidos (@tbl-perfil-obito), a diferença mais expressiva ocorre na **idade**: a mediana entre os falecidos é de **73,0 anos** (Q1–Q3: 62,0–80,0), frente a **43,0 anos** (Q1–Q3: 29,0–58,0) entre os vivos. Quanto ao sexo, homens correspondem a **55,9%** dos óbitos, embora representem **47,1%** do grupo de sobreviventes. Entre os lipídios, as medianas de colesterol total (194,0 vs. 190,0 mg/dL), HDL (49,0 vs. 51,0 mg/dL) e LDL (110,0 vs. 111,0 mg/dL) são relativamente próximas entre os dois grupos, enquanto os **triglicerídeos** exibem maior deslocamento (mediana de 123,0 mg/dL nos óbitos contra 102,0 mg/dL nos vivos).
+
+```{r}
+#| label: tbl-perfil-obito
+#| tbl-cap: "Comparação do perfil demográfico e lipídico entre participantes vivos e óbitos."
+
+res$tabela_perfil_obito |>
+  select(variavel, vivo, obito) |>
+  kable(
+    col.names = c("Variável", "Vivo (n = 45.035)", "Óbito (n = 7.643)"),
+    align     = c("l", "r", "r")
+  )
+```
+
+### Evolução Temporal dos Níveis de Colesterol (1999–2018) {#sec-tendencia}
+
+A @fig-tendencia-temporal ilustra a trajetória da média de colesterol total ao longo das duas décadas cobertas pelos dez ciclos do NHANES, estratificada por sexo. Verifica-se uma tendência consistente de **queda** nos níveis médios da população adulta norte-americana: a média geral caiu de **`r fmt_num(ct_1999, 1)`** mg/dL no ciclo `1999-2000` para **`r fmt_num(ct_2017, 1)`** mg/dL em `2017-2018` (redução de **`r fmt_num(ct_1999 - ct_2017, 1)`** mg/dL). Esse declínio ocorreu de maneira paralela em ambos os sexos, mantendo-se médias consistentemente mais elevadas entre as mulheres ao longo de todo o período — achado frequentemente atribuído na literatura epidemiológica à expansão do uso de estatinas e a mudanças dietéticas populacionais nas últimas duas décadas.
+
+```{r}
+#| label: fig-tendencia-temporal
+#| fig-cap: "Evolução temporal da média de colesterol total (mg/dL) ao longo dos 10 ciclos do NHANES (1999–2018), por sexo."
+#| fig-width: 8
+#| fig-height: 4.5
+
+ggplot(res$tendencia_ct_sexo, aes(x = cycle, y = media, color = grupo, group = grupo)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_color_manual(values = c("Masculino" = "#1F5A96", "Feminino" = "#C0392B")) +
+  labs(
+    title    = "Queda sustentada do colesterol total médio entre 1999 e 2018",
+    subtitle = "Média aritmética por ciclo bienal do NHANES, estratificada por sexo",
+    x        = "Ciclo NHANES",
+    y        = "Colesterol Total Médio (mg/dL)",
+    color    = "Sexo",
+    caption  = "Fonte: Elaboração própria com dados do NHANES (1999–2018) / TidyTuesday 2026."
+  ) +
+  tema_artigo +
+  theme(axis.text.x = element_text(angle = 35, hjust = 1))
+```
+
+### Correlações de Pearson entre os Indicadores Lipídicos {#sec-correlacao}
+
+A @fig-correlacao e a @tbl-correlacao detalham a matriz de correlação linear de Pearson entre os sete marcadores do painel lipídico. Observam-se três padrões principais:
+
+- **Forte correlação positiva entre frações aterogênicas:** `total_chol` e `ldl` apresentam $r =$ **`r fmt_num(cor_ct_ldl, 3)`**, enquanto `ldl` e `non_hdl` alcançam $r =$ **`r fmt_num(cor_ldl_nh, 3)`**, refletindo a composição matemática dessas medidas (já que o LDL representa a maior fração do colesterol não-HDL e do colesterol total).
+- **Correlação negativa envolvendo o HDL:** o HDL associa-se negativamente aos triglicerídeos ($r =$ **`r fmt_num(cor_hdl_tg, 3)`**) e às razões clínicas (`tc_hdl_ratio` e `ldl_hdl_ratio`), nas quais aparece no denominador.
+- **Prática independência linear entre HDL e LDL:** a correlação entre `hdl` e `ldl` é próxima de zero ($r =$ **`r fmt_num(cor_hdl_ldl, 3)`**), indicando que o conhecimento isolado de uma dessas frações não permite prever linearmente a outra — reforçando a importância de avaliar o painel completo [@johns_hopkins_lipid].
+
+```{r}
+#| label: fig-correlacao
+#| fig-cap: "Mapa de calor da matriz de correlação de Pearson entre os sete indicadores lipídicos."
+#| fig-width: 7.2
+#| fig-height: 5.5
+
+rotulos_lip <- c(
+  total_chol    = "Col. Total",
+  hdl           = "HDL",
+  ldl           = "LDL",
+  triglycerides = "Triglicerídeos",
+  non_hdl       = "Não-HDL",
+  tc_hdl_ratio  = "Razão CT/HDL",
+  ldl_hdl_ratio = "Razão LDL/HDL"
+)
+
+cor_plot <- cor_p |>
+  mutate(
+    var_x = factor(var_x, levels = names(rotulos_lip), labels = rotulos_lip),
+    var_y = factor(var_y, levels = rev(names(rotulos_lip)), labels = rev(rotulos_lip))
+  )
+
+ggplot(cor_plot, aes(x = var_x, y = var_y, fill = correlacao)) +
+  geom_tile(color = "white", linewidth = 0.6) +
+  geom_text(aes(label = sprintf("%.2f", correlacao)), size = 3.3, fontface = "bold") +
+  scale_fill_gradient2(
+    low      = "#2B6CB0",
+    mid      = "#F7FAFC",
+    high     = "#C53030",
+    midpoint = 0,
+    limits   = c(-1, 1)
+  ) +
+  labs(
+    title   = "Correlação de Pearson entre os indicadores do painel lipídico",
+    x       = NULL,
+    y       = NULL,
+    fill    = "Pearson (r)",
+    caption = "Nota: Correlações calculadas com pares completos disponíveis (pairwise)."
+  ) +
+  tema_artigo +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+```{r}
+#| label: tbl-correlacao
+#| tbl-cap: "Matriz de correlação linear de Pearson (7 × 7) entre os indicadores lipídicos."
+
+cor_p |>
+  mutate(
+    var_x = rotulos_lip[var_x],
+    var_y = rotulos_lip[var_y]
+  ) |>
+  pivot_wider(names_from = var_y, values_from = correlacao) |>
+  kable(
+    col.names = c("Indicador", unname(rotulos_lip)),
+    digits    = 3,
+    align     = c("l", rep("r", 7))
+  )
+```
+
+### Curva em U, Faixas Clínicas e Diferenças por Sexo {#sec-curva-u}
+
+Quando a amostra é estratificada apenas pelas três faixas clínicas tradicionais de colesterol total (@tbl-faixas-clinicas), observa-se um crescimento aparente da taxa bruta de mortalidade conforme a categoria aumenta: de **`r fmt_num(faixa_ct$taxa_mortalidade_pct[1])`%** na faixa desejável (`< 200` mg/dL) para **`r fmt_num(faixa_ct$taxa_mortalidade_pct[2])`%** na faixa limítrofe (`200-239`) e **`r fmt_num(faixa_ct$taxa_mortalidade_pct[3])`%** na faixa alta (`>= 240`). Nota-se, porém, que a idade média também sobe substancialmente entre essas categorias (**`r fmt_num(faixa_ct$idade_media[1])`** → **`r fmt_num(faixa_ct$idade_media[3])`** anos), atuando como importante fator de confusão.
+
+```{r}
+#| label: tbl-faixas-clinicas
+#| tbl-cap: "Taxa bruta de mortalidade, idade média e acompanhamento mediano por faixa clínica de colesterol total (referência Johns Hopkins)."
+
+faixa_ct |>
+  kable(
+    col.names = c("Faixa Clínica (mg/dL)", "N", "Óbitos", "Mortalidade (%)", "Idade Média", "Acomp. Mediano (anos)"),
+    digits    = c(0, 0, 0, 2, 1, 1),
+    align     = c("l", "r", "r", "r", "r", "r")
+  )
+```
+
+Ao subdividir a distribuição em **10 decis** (@fig-curva-u), a agregação clínica oculta um fenômeno crucial: surge nitidamente o **padrão em U** descrito na documentação do *TidyTuesday* [@tidytuesday2026]. No **Colesterol Total**, o 1º decil (valores muito baixos, `r decil1_ct$faixa_label` mg/dL) apresenta mortalidade de **`r fmt_num(decil1_ct$taxa_mortalidade_pct)`%**, valor superior ao do 3º decil (`r decil3_ct$faixa_label` mg/dL), que marca o fundo da curva com **`r fmt_num(decil3_ct$taxa_mortalidade_pct)`%**, voltando a subir até **`r fmt_num(decil10_ct$taxa_mortalidade_pct)`%** no 10º decil (`r decil10_ct$faixa_label` mg/dL). Comportamento análogo — e ainda mais simétrico — ocorre no **HDL**: tanto o 1º decil (`r decil1_hdl$faixa_label` mg/dL, mortalidade de **`r fmt_num(decil1_hdl$taxa_mortalidade_pct)`%**) quanto o 10º decil (`r decil10_hdl$faixa_label` mg/dL, **`r fmt_num(decil10_hdl$taxa_mortalidade_pct)`%**) superam o 6º decil intermediário (`r decil6_hdl$faixa_label` mg/dL, **`r fmt_num(decil6_hdl$taxa_mortalidade_pct)`%**).
+
+```{r}
+#| label: fig-curva-u
+#| fig-cap: "Padrão em U da taxa bruta de mortalidade (%) ao longo dos 10 decis de Colesterol Total e HDL."
+#| fig-width: 8.5
+#| fig-height: 4.4
+
+decis_comp <- bind_rows(
+  decis_ct  |> mutate(indicador = "Colesterol Total (mg/dL)"),
+  decis_hdl |> mutate(indicador = "HDL (mg/dL)")
+)
+
+ggplot(decis_comp, aes(x = factor(quantil), y = taxa_mortalidade_pct, group = indicador, color = indicador)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.8) +
+  geom_text(aes(label = sprintf("%.1f%%", taxa_mortalidade_pct)), vjust = -0.8, size = 2.9, show.legend = FALSE) +
+  facet_wrap(~ indicador, scales = "free_y") +
+  scale_color_manual(values = c("Colesterol Total (mg/dL)" = "#1F5A96", "HDL (mg/dL)" = "#2F855A")) +
+  expand_limits(y = 20) +
+  labs(
+    title    = "Evidência descritiva da Curva em U para Colesterol Total e HDL",
+    subtitle = "Taxa de mortalidade (%) por decil (D1 = 10% menores valores; D10 = 10% maiores valores)",
+    x        = "Decil do Indicador Lipídico",
+    y        = "Taxa de Mortalidade (%)",
+    caption  = "Fonte: Elaboração própria com dados do NHANES (1999–2018)."
+  ) +
+  tema_artigo +
+  theme(legend.position = "none")
+```
+
+A estratificação por sexo em quintis (@fig-curva-u-sexo) revela uma heterogeneidade expressiva: entre os **homens**, o 1º quintil (menor colesterol total) concentra a **maior taxa de mortalidade** (18,3%), formando um padrão acentuadamente elevado na cauda inferior; entre as **mulheres**, por outro lado, a mortalidade bruta cresce de forma contínua do 1º ao 5º quintil (de 9,3% para 16,7%), movimento acompanhado por um aumento de cerca de 14 anos na idade média entre os quintis extremos.
+
+```{r}
+#| label: fig-curva-u-sexo
+#| fig-cap: "Taxa bruta de mortalidade (%) por quintis de Colesterol Total, estratificada por sexo."
+#| fig-width: 7.5
+#| fig-height: 4.2
+
+source("../R/04_analise_mortalidade_associacoes.R")
+quintis_sexo <- taxa_mortalidade_por_quantis(dados, "total_chol", n_grupos = 5, grupo = "sexo")
+
+ggplot(quintis_sexo, aes(x = factor(quantil), y = taxa_mortalidade_pct, color = grupo, group = grupo)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 3) +
+  geom_text(aes(label = sprintf("%.1f%%", taxa_mortalidade_pct)), vjust = -0.8, size = 3.1, show.legend = FALSE) +
+  scale_color_manual(values = c("Masculino" = "#1F5A96", "Feminino" = "#C0392B")) +
+  expand_limits(y = 21) +
+  labs(
+    title    = "Mortalidade por quintis de Colesterol Total segundo o sexo",
+    subtitle = "Homens exibem pico de mortalidade no 1º quintil (colesterol baixo), enquanto mulheres crescem continuamente",
+    x        = "Quintil de Colesterol Total (Q1 = mais baixo; Q5 = mais alto)",
+    y        = "Taxa de Mortalidade (%)",
+    color    = "Sexo"
+  ) +
+  tema_artigo
+```
+
+### Regressão Linear: Fatores Demográficos e Colesterol Total {#sec-regressao}
+
+Para investigar em que medida as características demográficas explicam a variabilidade do colesterol total, ajustou-se um modelo de regressão linear múltipla (@tbl-regressao-linear). Os resultados indicam que, mantendo as demais variáveis constantes, cada ano adicional de idade associa-se a um aumento médio de **`r fmt_num(beta_idade, 3)` mg/dL** no colesterol total ($p < 0{,}001$), e mulheres apresentam em média **`r fmt_num(beta_fem, 2)` mg/dL** a mais do que homens ($p < 0{,}001$). Entre os grupos raciais/étnicos (comparados à categoria de referência *Branco não hispânico*), participantes *Negros não hispânicos* exibem média **`r fmt_num(abs(beta_negro), 2)` mg/dL** inferior ($p < 0{,}001$).
+
+Contudo, o coeficiente de determinação obtido é baixo ($R^2 =$ **`r fmt_num(lm_ct$r2, 4)`**, isto é, cerca de **`r fmt_num(100 * lm_ct$r2, 1)`%** da variância explicada). Esse resultado é coerente do ponto de vista biológico e estatístico: embora idade, sexo e raça apresentem associações estatisticamente detectáveis devido ao grande tamanho amostral, a maior parte da variação individual do colesterol depende de fatores não presentes nesta base, como genética, alimentação, atividade física e uso de medicamentos hipolipemiantes.
+
+```{r}
+#| label: tbl-regressao-linear
+#| tbl-cap: "Resultados da regressão linear múltipla para o Colesterol Total em função de idade, sexo e raça/etnia (R² = 0,0331)."
+
+lm_ct$tabela_coef |>
+  mutate(
+    p_fmt = ifelse(p.value == 0, "< 0,001", sprintf("%.3f", p.value))
+  ) |>
+  select(term, estimate, std.error, statistic, p_fmt) |>
+  kable(
+    col.names = c("Termo do Modelo", "Estimativa (β)", "Erro-Padrão", "Estatística t", "Valor-p"),
+    digits    = 3,
+    align     = c("l", "r", "r", "r", "r")
+  )
+```
+
+### Causas de Óbito, Causalidade Reversa e Pesos Amostrais {#sec-causas-pesos}
+
+Analisando a composição dos óbitos por faixa clínica de colesterol total (@fig-causas-obito), constata-se que **Doença cardíaca** e **Câncer** representam juntas quase metade de todas as mortes em qualquer faixa. Na faixa de colesterol alto (`>= 240` mg/dL), a participação proporcional de **Doença cardíaca** atinge **`r fmt_num(pct_card_alto, 1)`%**, ligeiramente acima das faixas inferiores, enquanto **Câncer** mantém parcela estável em torno de **`r fmt_num(pct_canc_baixo, 1)`%** na faixa `< 200` mg/dL.
+
+```{r}
+#| label: fig-causas-obito
+#| fig-cap: "Distribuição percentual das principais causas de óbito por faixa clínica de Colesterol Total."
+#| fig-width: 8
+#| fig-height: 4.4
+
+ggplot(res$causas_ct, aes(x = faixa, y = pct_faixa, fill = causa_grp)) +
+  geom_col(position = "stack", width = 0.65) +
+  geom_text(
+    aes(label = ifelse(pct_faixa >= 6, sprintf("%.1f%%", pct_faixa), "")),
+    position = position_stack(vjust = 0.5),
+    size = 3, color = "white", fontface = "bold"
+  ) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title    = "Distribuição das causas de óbito segundo a faixa clínica de colesterol total",
+    subtitle = "As 5 causas mais frequentes e agrupamento das demais causas (somente óbitos, n = 7.643)",
+    x        = "Faixa Clínica de Colesterol Total (mg/dL)",
+    y        = "Participação nos Óbitos (%)",
+    fill     = "Causa de Óbito"
+  ) +
+  tema_artigo
+```
+
+Para investigar se o excesso de mortalidade observado na cauda inferior da curva em U decorre de **causalidade reversa** — isto é, indivíduos já portadores de doenças graves no exame basal que apresentavam colesterol reduzido em consequência do quadro clínico —, a @fig-sensibilidade compara a mortalidade por quintis de colesterol total na amostra completa e após excluir participantes com acompanhamento $\le 12$, $\le 24$ e $\le 36$ meses.
+
+O padrão encontrado é notável: na amostra completa, o 1º quintil (`Q1: 59–158` mg/dL) registra mortalidade de **`r fmt_num(q1_0m)`%**, superando o 2º quintil (`Q2: 158–180` mg/dL, com **`r fmt_num(q2_0m)`%**) e configurando o formato em U. À medida que óbitos precoces são removidos, essa diferença se reduz progressivamente até desaparecer por completo na janela de 36 meses, quando `Q1` cai para **`r fmt_num(q1_36m)`%** e iguala `Q2` (**`r fmt_num(q2_36m)`%**), transformando a curva em uma trajetória estritamente crescente do menor ao maior colesterol. Esse resultado constitui forte evidência descritiva de que parte relevante da mortalidade elevada no colesterol muito baixo está associada a doenças pré-existentes.
+
+```{r}
+#| label: fig-sensibilidade
+#| fig-cap: "Análise de sensibilidade para causalidade reversa: taxa de mortalidade (%) por quintis de Colesterol Total excluindo acompanhamentos precoces (<= 12, 24 e 36 meses)."
+#| fig-width: 8
+#| fig-height: 4.5
+
+sens_plot <- sens_ct |>
+  mutate(cenario = factor(cenario, levels = c(
+    "Amostra completa (0m)",
+    "Excluindo <= 12 meses",
+    "Excluindo <= 24 meses",
+    "Excluindo <= 36 meses"
+  )))
+
+ggplot(sens_plot, aes(x = faixa_label, y = taxa_mortalidade_pct, color = cenario, group = cenario)) +
+  geom_line(linewidth = 1.05) +
+  geom_point(size = 2.6) +
+  scale_color_manual(values = c("#C53030", "#DD6B20", "#3182CE", "#2F855A")) +
+  labs(
+    title    = "Exclusão de óbitos precoces elimina o formato em U no menor quintil",
+    subtitle = "Comparação da taxa de mortalidade (%) por quintil de Colesterol Total em 4 janelas de acompanhamento",
+    x        = "Quintil de Colesterol Total (mg/dL)",
+    y        = "Taxa de Mortalidade (%)",
+    color    = "Cenário de Exclusão"
+  ) +
+  tema_artigo +
+  theme(axis.text.x = element_text(angle = 15, hjust = 1))
+```
+
+Por fim, a @tbl-pesos-nhanes avalia o impacto do desenho amostral complexo do NHANES, comparando médias e taxas brutas com estimativas ponderadas por `peso_amostral_10ciclos`. Observa-se que a média geral de colesterol total varia minimamente (de **`r fmt_num(pesos_g$media_bruta)`** para **`r fmt_num(pesos_g$media_ponderada)`** mg/dL, diferença de apenas **`r fmt_num(pesos_g$diff_media_pct, 2)`%**). Em contrapartida, a taxa de mortalidade sofre redução expressiva ao ser ponderada: cai de **`r fmt_num(pesos_g$mortalidade_bruta_pct)`%** para **`r fmt_num(pesos_g$mortalidade_pond_pct)`%** na população geral (**`r fmt_num(pesos_g$diff_mort_pp, 2)`** pontos percentuais), com queda ainda mais acentuada entre *Brancos não hispânicos* (de **`r fmt_num(mort_branco_bruta)`%** para **`r fmt_num(mort_branco_pond)`%**). Isso ocorre porque o protocolo do NHANES sobrerrepresenta grupos etários mais velhos e minorias para garantir precisão estatística nesses estratos [@cdc_nhanes], inflando a mortalidade bruta não ponderada da amostra.
+
+```{r}
+#| label: tbl-pesos-nhanes
+#| tbl-cap: "Comparação entre estimativas brutas (não ponderadas) e ponderadas pelos pesos amostrais do NHANES (Colesterol Total e mortalidade)."
+
+bind_rows(pesos_g, res$pesos_ct_sexo, pesos_r) |>
+  select(estrato, n, media_bruta, media_ponderada, mortalidade_bruta_pct, mortalidade_pond_pct, diff_mort_pp) |>
+  kable(
+    col.names = c(
+      "Estrato", "N", "CT Bruto", "CT Ponderado",
+      "Mort. Bruta (%)", "Mort. Pond. (%)", "Dif. Mort. (pp)"
+    ),
+    digits = c(0, 0, 1, 1, 2, 2, 2),
+    align  = c("l", "r", "r", "r", "r", "r", "r")
+  )
+```
+
+---
+
+## Conclusão {#sec-conclusao}
+
+A análise integrada de **`r fmt_int(g$n_total)`** adultos do NHANES (1999–2018) permitiu responder de forma clara e reproduzível às questões propostas na @sec-introducao:
+
+1. **Tendência e perfil lipídico:** o colesterol total médio da população adulta norte-americana reduziu de **`r fmt_num(ct_1999, 1)`** para **`r fmt_num(ct_2017, 1)`** mg/dL em vinte anos, e os indicadores lipídicos exibem forte correlação positiva entre colesterol total, LDL e não-HDL ($r > 0{,}91$), mas praticamente nenhuma correlação linear entre HDL e LDL ($r =$ **`r fmt_num(cor_hdl_ldl, 3)`**).
+2. **Curva em U e causalidade reversa:** a divisão em decis confirma o formato em U tanto para o colesterol total quanto para o HDL. Entretanto, a análise de sensibilidade mostrou que a exclusão de acompanhamentos $\le 36$ meses elimina o excesso de mortalidade no menor quintil de colesterol total (**`r fmt_num(q1_36m)`%** vs. **`r fmt_num(q2_36m)`%**), apontando a causalidade reversa como explicação central para o risco elevado observado em níveis muito baixos.
+3. **Explicação demográfica e desenho amostral:** a regressão linear demonstrou que idade, sexo e raça têm associações consistentes com o colesterol total, mas explicam apenas **`r fmt_num(100 * lm_ct$r2, 1)`%** da variabilidade individual ($R^2 =$ **`r fmt_num(lm_ct$r2, 4)`**). Além disso, ignorar os pesos amostrais do NHANES superestima a mortalidade populacional em **`r fmt_num(abs(pesos_g$diff_mort_pp), 2)`** pontos percentuais.
+
+Como **limitações**, destacam-se a natureza observacional dos dados (que impede inferência causal direta), a disponibilidade de LDL e triglicerídeos restrita à subamostra em jejum (**`r fmt_num(g$pct_subamostra_jejum)`%**) e a ausência, no arquivo disponibilizado, de informações sobre uso de estatinas, tabagismo, hipertensão e índice de massa corporal. Para trabalhos futuros, recomenda-se incorporar essas covariáveis clínicas diretamente das tabelas completas do NHANES e aprofundar a modelagem de tempo até o evento.
+
+---
+
+## Declaração de Uso de Inteligência Artificial {#sec-ia}
+
+Em conformidade com as diretrizes do trabalho final da disciplina, declara-se que a ferramenta de Inteligência Artificial generativa (assistente de programação baseado em LLM) Gemini foi utilizada de forma auxiliar durante o desenvolvimento deste projeto para: (i) apoio na organização da estrutura de pastas, fluxo de branches no GitHub e revisão de boas práticas em código R; (ii) esclarecimento de dúvidas sobre sintaxe do `tidyverse`, `ggplot2` e Quarto; e (iii) auxílio na revisão ortográfica e formatação acadêmica deste relatório. Todas as escolhas metodológicas, decisões de simplificação, validação dos scripts, interpretação dos resultados estatísticos e revisão final do conteúdo foram conduzidas e conferidas pelo autor.
+
+---
+
+## Referências {#sec-referencias}
+
+::: {#refs}
+:::
