@@ -49,14 +49,6 @@ ui <- page_fluid(
     nav_panel("8. Causas de Óbito",       mod_08_ui("aba08")),
     nav_panel("9. Causalidade Reversa",   mod_09_ui("aba09")),
     nav_panel("10. Pesos & Regressão",    mod_10_ui("aba10"))
-  ),
-
-  # Rodapé fixo com declaração resumida de uso de IA
-  div(
-    class = "app-footer",
-    HTML(
-      "<strong>Declaração de Uso de IA:</strong> A ferramenta de Inteligência Artificial generativa <em>Gemini</em> foi utilizada de forma auxiliar na organização do código R, layout do aplicativo Shiny e revisão textual; todas as escolhas analíticas e conferências finais foram conduzidas pelo autor (Gabriel Mocellin — UFPR, 2026)."
-    )
   )
 )
 
