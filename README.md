@@ -32,3 +32,4 @@ Trabalho final da disciplina de Elementos de Programação para estatística (UF
 
 - **Johns Hopkins Medicine — Lipid Panel:** <https://www.hopkinsmedicine.org/health/treatment-tests-and-therapies/lipid-panel>
 - **TidyTuesday (2026-11-17) — Cholesterol and Mortality in US Adults:** <https://github.com/rfordatascience/tidytuesday/tree/main/data/2026/2026-11-17>
+- **CDC / NCHS — About NHANES:** <https://www.cdc.gov/nchs/nhanes/about/index.html>
