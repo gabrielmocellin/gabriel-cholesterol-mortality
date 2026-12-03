@@ -1,0 +1,11 @@
+name: cholesterol-mortality-nhanes
+title:
+username: gabrielmocellin
+account: gabrielmocellin
+server: shinyapps.io
+hostUrl: https://api.shinyapps.io/v1
+appId: 18573676
+appGuid:
+bundleId: 12897308
+url: https://gabrielmocellin.shinyapps.io/cholesterol-mortality-nhanes/
+version: 1
