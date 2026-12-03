@@ -14,6 +14,14 @@ format:
     embed-resources: true
     fig-align: center
     df-print: kable
+  typst:
+    toc: true
+    toc-depth: 3
+    section-numbering: 1.1.1
+    papersize: a4
+    margin:
+      x: 2.2cm
+      y: 2.2cm
 execute:
   echo: false
   warning: false
@@ -426,6 +434,7 @@ ggplot(sens_plot, aes(x = faixa_label, y = taxa_mortalidade_pct, color = cenario
   geom_line(linewidth = 1.05) +
   geom_point(size = 2.6) +
   scale_color_manual(values = c("#C53030", "#DD6B20", "#3182CE", "#2F855A")) +
+  guides(color = guide_legend(nrow = 2, byrow = TRUE)) +
   labs(
     title    = "Exclusão de óbitos precoces elimina o formato em U no menor quintil",
     subtitle = "Comparação da taxa de mortalidade (%) por quintil de Colesterol Total em 4 janelas de acompanhamento",
